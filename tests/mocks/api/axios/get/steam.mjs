@@ -670,6 +670,21 @@ export default function({faker, url, options, login = faker.internet.userName()}
 
   //Steam api
   if (/^https:..api.steampowered.com.*$/.test(url)) {
+    //Recently played games
+    if (/^.*IPlayerService.GetRecentlyPlayedGames.v0001.*$/.test(url)) {
+      console.debug(`metrics/compute/mocks > mocking steam api result > ${url}`)
+      return {
+        status: 200,
+        data: {response: {total_count: 1, games: [{
+          appid: 524220,
+          name: "NieR:Automata™",
+          playtime_2weeks: 30,
+          playtime_forever: 2693,
+          img_icon_url: "ec431ecb2a5178c5a01bb15550f112f93af029bb",
+          rtime_last_played: Math.floor(Date.now() / 1000) - 86400,
+        }]}},
+      }
+    }
     //Owned games
     if (/^.*IPlayerService.GetOwnedGames.v0001.*$/.test(url)) {
       console.debug(`metrics/compute/mocks > mocking steam api result > ${url}`)
