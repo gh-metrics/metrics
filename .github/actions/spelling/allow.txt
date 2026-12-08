@@ -11,6 +11,7 @@ deno
 emojis
 eur
 Flickr
+freegames
 gpgarmor
 github
 githubassets

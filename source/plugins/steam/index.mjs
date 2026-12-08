@@ -52,8 +52,17 @@ export default async function({login, q, imports, data, account}, {token, enable
         continue
 
       let candidateGames = games
-      if (section === "recently-played" && Array.isArray(recentGames) && recentGames.length) {
-        candidateGames = recentGames
+      if (section === "recently-played" && Array.isArray(recentGames)) {
+        const ownedById = new Map(games.map(game => [game.appid, game]))
+        // The recent endpoint covers two weeks and may omit the last-played timestamp.
+        const recentWithTimestamps = recentGames.map(game => ({
+          ...ownedById.get(game.appid),
+          ...game,
+          rtime_last_played: game.rtime_last_played || ownedById.get(game.appid)?.rtime_last_played || 0,
+        }))
+        candidateGames = Number(_recent_days) > 0 && Number(_recent_days) <= 14
+          ? recentWithTimestamps
+          : [...new Map([...games, ...recentWithTimestamps].map(game => [game.appid, game])).values()]
       }
 
       result.games[section] = await Promise.all(

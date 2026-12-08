@@ -8,56 +8,86 @@ describe("Steam plugin unit & regression tests", () => {
   const sevenMonthsAgo = now - 210 * 86400
   const twoDaysAgo = now - 2 * 86400
 
-  test("filters out old games (> recent.days) from recently-played section", () => {
-    const _recent_days = 14
-    const recentCutoff = now - _recent_days * 86400
+  const oldGame = {appid: 10, name: "Older Game", playtime_forever: 7980, rtime_last_played: sevenMonthsAgo}
+  const newGame = {appid: 20, name: "Short Indie Game", playtime_forever: 30, rtime_last_played: twoDaysAgo}
+  const recentEntry = {appid: 20, name: "Short Indie Game", playtime_forever: 30, playtime_2weeks: 30}
+  async function runPlugin({days = 14, freeGames = true, recent = [recentEntry], sections = ["most-played", "recently-played"], owned = [oldGame, newGame]} = {}) {
+    const steam = (await import("../../source/plugins/steam/index.mjs")).default
+    const requests = []
+    const imports = {
+      metadata: {plugins: {steam: {
+        enabled: () => true,
+        inputs: () => ({
+          user: "test-user", sections, "games.ignored": [], "games.limit": 10,
+          "recent.games.limit": 10, "achievements.limit": 0, "playtime.threshold": 2,
+          "recent.days": days, freegames: freeGames,
+        }),
+      }}},
+      axios: {get: async url => {
+        requests.push(url)
+        if (url.includes("GetOwnedGames"))
+          return {data: {response: {game_count: owned.length, games: owned}}}
+        if (url.includes("GetRecentlyPlayedGames")) {
+          if (recent === null) throw new Error("Recent endpoint unavailable")
+          return {data: {response: {games: recent}}}
+        }
+        if (url.includes("GetSchemaForGame")) return {data: {game: {availableGameStats: {}}}}
+        if (url.includes("appdetails")) return {data: {}}
+        if (url.includes("GetPlayerAchievements")) return {data: {playerstats: {achievements: []}}}
+        throw new Error("Unexpected request")
+      }},
+      imgb64: async () => "",
+      format: {error: error => error},
+    }
+    const result = await steam({login: "test", q: {steam: true}, imports, data: {}, account: "user"}, {token: "test", enabled: true})
+    return {result, requests}
+  }
 
-    const games = [
-      { id: 578080, name: "PUBG: BATTLEGROUNDS", playtime: 133, played: sevenMonthsAgo }, // played 7 months ago
-      { id: 730, name: "Counter-Strike 2", playtime: 5, played: twoDaysAgo } // played 2 days ago
-    ]
-
-    const recentlyPlayed = games
-      .filter(({ played }) => played >= recentCutoff)
-      .sort((a, b) => b.played - a.played)
-
-    expect(recentlyPlayed).toHaveLength(1)
-    expect(recentlyPlayed[0].name).toBe("Counter-Strike 2")
-    expect(recentlyPlayed.some(g => g.name.includes("PUBG"))).toBe(false)
+  test("recent endpoint is requested; cutoff and short playtime are enforced by the plugin", async () => {
+    const {result, requests} = await runPlugin()
+    expect(requests.some(url => url.includes("GetRecentlyPlayedGames"))).toBe(true)
+    expect(requests.find(url => url.includes("GetOwnedGames"))).toContain("include_played_free_games=1")
+    expect(result.games["recently-played"].map(game => game.id)).toEqual([20])
+    expect(result.games["recently-played"][0].played).toBe(twoDaysAgo)
+    expect(result.games["most-played"].map(game => game.id)).toEqual([10])
   })
 
-  test("when recent_days is 0 (disabled cutoff), shows last played game across all owned games", () => {
-    const _recent_days = 0
-    const recentCutoff = Number(_recent_days) > 0 ? (now - Number(_recent_days) * 86400) : 0
-
-    const games = [
-      { id: 578080, name: "PUBG: BATTLEGROUNDS", playtime: 133, played: sevenMonthsAgo },
-      { id: 10, name: "Old Game", playtime: 20, played: sevenMonthsAgo - 1000 }
-    ]
-
-    const recentlyPlayed = games
-      .filter(({ played }) => (recentCutoff > 0 ? played >= recentCutoff : true))
-      .sort((a, b) => b.played - a.played)
-
-    expect(recentlyPlayed).toHaveLength(2)
-    expect(recentlyPlayed[0].name).toBe("PUBG: BATTLEGROUNDS")
+  test("shorter cutoff filters even entries returned by the recent endpoint", async () => {
+    const {result} = await runPlugin({days: 1})
+    expect(result.games["recently-played"]).toEqual([])
   })
 
-  test("recently-played includes games with playtime < playtime.threshold (newly played games)", () => {
-    const _playtime_threshold = 2 // 2 hours
-    const games = [
-      { id: 100, name: "Short Indie Game", playtime: 0.5, played: twoDaysAgo }, // 30 minutes playtime
-      { id: 578080, name: "PUBG: BATTLEGROUNDS", playtime: 133, played: sevenMonthsAgo }
-    ]
+  test("disabled cutoff includes older owned games even when recent endpoint has results", async () => {
+    const {result} = await runPlugin({days: 0})
+    expect(result.games["recently-played"].map(game => game.id)).toEqual([20, 10])
+  })
 
-    // most-played filters by playtime >= _playtime_threshold
-    const mostPlayed = games.filter(({ playtime }) => playtime >= _playtime_threshold)
-    expect(mostPlayed).toHaveLength(1)
-    expect(mostPlayed[0].name).toBe("PUBG: BATTLEGROUNDS")
+  test("longer cutoff combines owned history with recent games", async () => {
+    const {result} = await runPlugin({days: 300})
+    expect(result.games["recently-played"].map(game => game.id)).toEqual([20, 10])
+  })
 
-    // recently-played should NOT filter out newly started games based on playtime_threshold
-    const recentlyPlayed = games.filter(({ playtime }) => true) // no threshold filter
-    expect(recentlyPlayed.some(g => g.name === "Short Indie Game")).toBe(true)
+  test("successful empty recent response is not mistaken for endpoint failure", async () => {
+    const {result} = await runPlugin({recent: []})
+    expect(result.games["recently-played"]).toEqual([])
+  })
+
+  test("failed recent endpoint falls back to owned timestamps", async () => {
+    const {result} = await runPlugin({recent: null})
+    expect(result.games["recently-played"].map(game => game.id)).toEqual([20])
+  })
+
+  test("disabling free games omits the owned-games query option", async () => {
+    const {requests} = await runPlugin({freeGames: false, sections: ["most-played"]})
+    expect(requests.find(url => url.includes("GetOwnedGames"))).not.toContain("include_played_free_games")
+    expect(requests.some(url => url.includes("GetRecentlyPlayedGames"))).toBe(false)
+  })
+
+  test("shared Steam mock serves the recent endpoint", async () => {
+    const mock = (await import("../mocks/api/axios/get/steam.mjs")).default
+    const response = mock({faker: {}, login: "test", url: "https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v0001/?key=test&steamid=test"})
+    expect(response.status).toBe(200)
+    expect(response.data.response.games).toHaveLength(1)
   })
 
   test("template gracefully skips recently-played section when no games were played recently", async () => {
@@ -74,7 +104,7 @@ describe("Steam plugin unit & regression tests", () => {
             playtime: 200,
             "most-played": [
               {
-                name: "PUBG: BATTLEGROUNDS",
+                name: "Older Game",
                 icon: "",
                 playtime: 133,
                 played: sevenMonthsAgo,
@@ -97,7 +127,7 @@ describe("Steam plugin unit & regression tests", () => {
 
     const rendered = await ejs.render(templateContent, mockData)
     expect(rendered).toContain("Most played")
-    expect(rendered).toContain("PUBG: BATTLEGROUNDS")
+    expect(rendered).toContain("Older Game")
     // Recently played section should NOT be rendered when empty
     expect(rendered).not.toContain("Recently played")
   })
