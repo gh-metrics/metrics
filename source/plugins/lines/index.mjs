@@ -15,7 +15,7 @@ export default async function({login, data, imports, rest, q, account}, {enabled
     if (account === "organization")
       context = {...context, mode: "organization"}
     else if (q.repo) {
-      console.debug(`metrics/compute/${login}/plugins > people > switched to repository mode`)
+      console.debug(`metrics/compute/${login}/plugins > lines > switched to repository mode`)
       context = {...context, mode: "repository"}
     }
 
