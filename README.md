@@ -4,7 +4,7 @@ This is a maintenance fork of Simon Lecoq's fantastic [lowlighter/metrics](https
 
 [![Continuous integration](https://github.com/gh-metrics/metrics/actions/workflows/ci.yml/badge.svg)](https://github.com/gh-metrics/metrics/actions/workflows/ci.yml)
 
-Generate metrics that can be embedded everywhere, including your GitHub profile readme! Supports users, organizations, and even repositories!
+Generate metrics that can be embedded everywhere, including your GitHub profile README! Supports users, organizations, and even repositories!
 
 <table>
   <tr>
