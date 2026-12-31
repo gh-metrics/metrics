@@ -53,7 +53,7 @@ jobs:
       matrix:
         include:
           - suite: action
-            pattern: ^(GitHub Action|plugins_errors_fatal)
+            pattern: ^(GitHub Action|plugins_errors_fatal|Steam plugin unit)
           - suite: web
             pattern: ^Web instance
     steps:

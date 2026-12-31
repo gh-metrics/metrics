@@ -8,10 +8,10 @@
   },
   "scripts": {
     "start": "node source/app/web/index.mjs",
-    "test": "jest --runInBand",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "test-contrib": "jest --runInBand ci.test.js --noStackTrace",
     "test-presets": "jest --runInBand presets.test.js --noStackTrace",
-    "test-metrics": "jest --runInBand metrics.test.js",
+    "test-metrics": "npm test -- --runTestsByPath tests/metrics.test.js tests/plugins/steam.test.js",
     "build": "node .github/scripts/build.mjs",
     "presets": "node .github/scripts/presets_examples.mjs",
     "quickstart": "node .github/scripts/quickstart/index.mjs",

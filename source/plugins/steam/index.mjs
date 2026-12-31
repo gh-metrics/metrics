@@ -44,7 +44,9 @@ export default async function({login, q, imports, data, account}, {token, enable
     }
 
     const now = Math.floor(Date.now() / 1000)
-    const recentCutoff = Number(_recent_days) > 0 ? (now - Number(_recent_days) * 86400) : 0
+    const recentDays = Number(_recent_days)
+    const recentCutoff = recentDays > 0 ? (now - recentDays * 86400) : 0
+    const recentIds = new Set((Array.isArray(recentGames) ? recentGames : []).map(({appid}) => appid))
 
     //Fetch game achievements and order games by section
     for (const section of ["most-played", "recently-played"]) {
@@ -60,7 +62,7 @@ export default async function({login, q, imports, data, account}, {token, enable
           ...game,
           rtime_last_played: game.rtime_last_played || ownedById.get(game.appid)?.rtime_last_played || 0,
         }))
-        candidateGames = Number(_recent_days) > 0 && Number(_recent_days) <= 14
+        candidateGames = recentDays > 0 && recentDays <= 14
           ? recentWithTimestamps
           : [...new Map([...games, ...recentWithTimestamps].map(game => [game.appid, game])).values()]
       }
@@ -75,7 +77,8 @@ export default async function({login, q, imports, data, account}, {token, enable
             played: Number(played) || 0,
           }))
           .filter(({playtime}) => (section === "most-played" ? playtime >= _playtime_threshold : true))
-          .filter(({played}) => (section === "recently-played" && recentCutoff > 0 ? played >= recentCutoff : true))
+          // The recent endpoint can confirm activity within 14 days without giving its exact time.
+          .filter(({id, played}) => (section !== "recently-played" || !recentCutoff || played >= recentCutoff || (!played && recentDays >= 14 && recentIds.has(id))))
           .filter(({id}) => (!_games_ignored.includes(`${id}`)))
           .sort((a, b) => ({"most-played": (b.playtime - a.playtime), "recently-played": (b.played - a.played)}[section]))
           .slice(0, ({"most-played": _games_limit, "recently-played": _recent_games_limit}[section]) || Infinity)
@@ -89,7 +92,7 @@ export default async function({login, q, imports, data, account}, {token, enable
             catch (error) {
               console.debug(`metrics/compute/${login}/plugins > steam > failed to get schema for "${game.name}" (${game.id}) > ${error}`)
             }
-            const about = {}
+            const about = {description: "", genres: []}
             try {
               console.debug(`metrics/compute/${login}/plugins > steam > fetching details for "${game.name}" (${game.id})`)
               const {data: {[game.id]: {data}}} = await imports.axios.get(`${urls.games.details}&appids=${game.id}`)

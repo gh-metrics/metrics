@@ -67,6 +67,17 @@ describe("Steam plugin unit & regression tests", () => {
     expect(result.games["recently-played"].map(game => game.id)).toEqual([20, 10])
   })
 
+  test("recent-only games without timestamps appear at 14 days or more but not with a narrower cutoff", async () => {
+    const recent = [{...recentEntry, appid: 30, name: "Recent-only game"}]
+    for (const days of [14, 30, 0]) {
+      const {result} = await runPlugin({days, recent})
+      const game = result.games["recently-played"].find(({id}) => id === 30)
+      expect(game).toMatchObject({played: 0, genres: [], description: ""})
+    }
+    const {result} = await runPlugin({days: 13, recent})
+    expect(result.games["recently-played"]).toEqual([])
+  })
+
   test("successful empty recent response is not mistaken for endpoint failure", async () => {
     const {result} = await runPlugin({recent: []})
     expect(result.games["recently-played"]).toEqual([])
@@ -130,5 +141,17 @@ describe("Steam plugin unit & regression tests", () => {
     expect(rendered).toContain("Older Game")
     // Recently played section should NOT be rendered when empty
     expect(rendered).not.toContain("Recently played")
+
+    mockData.plugins.steam.games["recently-played"] = [{
+      ...mockData.plugins.steam.games["most-played"][0],
+      name: "Recent-only game",
+      played: 0,
+    }]
+    const formatDate = jest.fn(() => "24 Feb 2026")
+    mockData.f.date = formatDate
+    const withRecent = await ejs.render(templateContent, mockData)
+    expect(withRecent).toContain("Recent-only game")
+    expect(formatDate).toHaveBeenCalledTimes(1)
+    expect(formatDate).not.toHaveBeenCalledWith(0, expect.anything())
   })
 })
